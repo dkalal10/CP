@@ -1,58 +1,48 @@
-"""In-memory repository for device and alert storage."""
-from typing import Dict, List, Optional
-from app.models import DeviceResponse, AlertResponse
-from copy import deepcopy
-from datetime import datetime
+"""In-memory storage for devices and alerts."""
+
+from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus
 
 
 class InMemoryDeviceRepository:
-    """Repository for managing devices and alerts in memory."""
+    """Own device and alert storage for the lifetime of one application process."""
 
-    def __init__(self):
-        """Initialize in-memory storage."""
-        self.devices: Dict[str, dict] = {}
-        self.alerts: List[dict] = []
+    def __init__(self) -> None:
+        # Instance state gives each repository (and each test) independent data.
+        self._devices: dict[str, DeviceResponse] = {}
+        self._alerts: list[AlertResponse] = []
 
-    def add_device(self, device_id: str, name: str, device_type: str,
-                   ip_address: str, status: str) -> DeviceResponse:
-        """Add a new device to storage."""
-        device = {
-            "device_id": device_id,
-            "name": name,
-            "device_type": device_type,
-            "ip_address": ip_address,
-            "status": status
-        }
-        self.devices[device_id] = device
-        return DeviceResponse(**device)
+    def add_device(self, device: DeviceCreate) -> DeviceResponse:
+        """Store and return an independent copy of a device."""
+        stored_device = DeviceResponse(**device.model_dump())
+        self._devices[stored_device.device_id] = stored_device.model_copy(deep=True)
+        return stored_device.model_copy(deep=True)
 
-    def list_devices(self) -> List[DeviceResponse]:
-        """Return all devices."""
-        return [DeviceResponse(**deepcopy(device)) for device in self.devices.values()]
+    def list_devices(self) -> list[DeviceResponse]:
+        """Return copies so callers cannot mutate the repository's records."""
+        return [device.model_copy(deep=True) for device in self._devices.values()]
 
-    def get_device(self, device_id: str) -> Optional[DeviceResponse]:
-        """Get a device by ID; return None if not found."""
-        if device_id in self.devices:
-            return DeviceResponse(**deepcopy(self.devices[device_id]))
-        return None
+    def get_device(self, device_id: str) -> DeviceResponse | None:
+        """Return a copied device, or None when its ID is unknown."""
+        device = self._devices.get(device_id)
+        return device.model_copy(deep=True) if device is not None else None
 
-    def update_status(self, device_id: str, status: str) -> DeviceResponse:
-        """Update device status and return updated device."""
-        if device_id in self.devices:
-            self.devices[device_id]["status"] = status
-            return DeviceResponse(**deepcopy(self.devices[device_id]))
-        return None
+    def update_status(
+        self, device_id: str, status: DeviceStatus
+    ) -> DeviceResponse | None:
+        """Update a device's status and return a copy, if it exists."""
+        device = self._devices.get(device_id)
+        if device is None:
+            return None
 
-    def save_alert(self, device_id: str, message: str, timestamp: datetime) -> AlertResponse:
-        """Save an alert."""
-        alert = {
-            "device_id": device_id,
-            "message": message,
-            "timestamp": timestamp
-        }
-        self.alerts.append(alert)
-        return AlertResponse(**alert)
+        updated_device = device.model_copy(update={"status": status}, deep=True)
+        self._devices[device_id] = updated_device
+        return updated_device.model_copy(deep=True)
 
-    def list_alerts(self) -> List[AlertResponse]:
-        """Return all alerts."""
-        return [AlertResponse(**deepcopy(alert)) for alert in self.alerts]
+    def save_alert(self, alert: AlertResponse) -> AlertResponse:
+        """Store and return an independent copy of an alert."""
+        self._alerts.append(alert.model_copy(deep=True))
+        return alert.model_copy(deep=True)
+
+    def list_alerts(self) -> list[AlertResponse]:
+        """Return copies so callers cannot mutate stored alerts."""
+        return [alert.model_copy(deep=True) for alert in self._alerts]

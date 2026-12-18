@@ -1,97 +1,70 @@
-"""Device routes and endpoints."""
-from fastapi import APIRouter, Depends
-from starlette.concurrency import run_in_threadpool
+"""HTTP endpoints for devices and alerts."""
 
-from app.dependencies import get_device_service
-from app.models import DeviceCreate, DeviceResponse, DeviceSummary, StatusUpdate, AlertResponse
-from app.services.device_service import DeviceService
-from app.services.probe import simulate_device_probe
+from fastapi import APIRouter, HTTPException, status
+
+from app.models import AlertResponse, DeviceCreate, DeviceResponse, StatusUpdate
+from app.repositories.device_repository import InMemoryDeviceRepository
+from app.services.device_service import (
+    DeviceAlreadyExistsError,
+    DeviceNotFoundError,
+    DeviceService,
+)
 
 
-def create_device_router() -> APIRouter:
-    """Create and configure the device router."""
-    router = APIRouter()
+router = APIRouter()
 
-    @router.post(
-        "/devices",
-        status_code=201,
-        response_model=DeviceResponse,
-        responses={409: {"description": "Device already exists"}},
-    )
-    def register_device(
-        device: DeviceCreate,
-        service: DeviceService = Depends(get_device_service, scope="function"),
-    ) -> DeviceResponse:
-        """Register a new device. Returns HTTP 201 on success, 409 if device_id already exists."""
-        return service.register(
-            device.device_id,
-            device.name,
-            device.device_type,
-            device.ip_address,
-            device.status
-        )
+# These shared objects keep in-memory state available between HTTP requests.
+repository = InMemoryDeviceRepository()
+device_service = DeviceService(repository)
 
-    @router.get("/devices", response_model=list[DeviceResponse])
-    def list_devices(
-        service: DeviceService = Depends(get_device_service, scope="function"),
-    ) -> list[DeviceResponse]:
-        """List all registered devices."""
-        return service.list_devices()
 
-    @router.get("/devices/summary", response_model=DeviceSummary)
-    def device_summary(
-        service: DeviceService = Depends(get_device_service, scope="function"),
-    ) -> DeviceSummary:
-        """Summarize registered devices."""
-        return service.get_device_summary()
+@router.post(
+    "/devices",
+    response_model=DeviceResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={409: {"description": "A device with this ID already exists."}},
+)
+def register_device(device: DeviceCreate) -> DeviceResponse:
+    """Register a device and translate duplicate IDs into HTTP 409."""
+    try:
+        return device_service.register(device)
+    except DeviceAlreadyExistsError as error:
+        raise HTTPException(status_code=409, detail="Device ID already exists") from error
 
-    @router.get(
-        "/devices/{device_id}",
-        response_model=DeviceResponse,
-        responses={404: {"description": "Device not found"}},
-    )
-    def get_device(
-        device_id: str,
-        service: DeviceService = Depends(get_device_service, scope="function"),
-    ) -> DeviceResponse:
-        """Get a device by ID. Returns HTTP 404 if device not found."""
-        return service.get_device(device_id)
 
-    @router.get(
-        "/devices/{device_id}/probe",
-        responses={404: {"description": "Device not found"}},
-    )
-    async def probe_device(
-        device_id: str,
-        service: DeviceService = Depends(get_device_service, scope="function"),
-    ) -> dict[str, str | bool]:
-        """Simulate a probe without changing device state."""
-        await run_in_threadpool(service.get_device, device_id)
-        return await simulate_device_probe(device_id)
+@router.get("/devices", response_model=list[DeviceResponse])
+def list_devices() -> list[DeviceResponse]:
+    """List all registered devices."""
+    return device_service.list()
 
-    @router.patch(
-        "/devices/{device_id}/status",
-        response_model=DeviceResponse,
-        responses={404: {"description": "Device not found"}},
-    )
-    def update_device_status(
-        device_id: str,
-        status_update: StatusUpdate,
-        service: DeviceService = Depends(get_device_service, scope="function"),
-    ) -> DeviceResponse:
-        """Update device status. Returns HTTP 404 if device not found. HTTP 200 on success."""
-        return service.update_status(device_id, status_update.status)
 
-    @router.get("/alerts", response_model=list[AlertResponse])
-    def get_alerts(
-        service: DeviceService = Depends(get_device_service, scope="function"),
-    ) -> list[AlertResponse]:
-        """Get all recorded offline transition alerts."""
-        return service.repository.list_alerts()
+@router.get(
+    "/devices/{device_id}",
+    response_model=DeviceResponse,
+    responses={404: {"description": "The requested device was not found."}},
+)
+def get_device(device_id: str) -> DeviceResponse:
+    """Retrieve one device by its ID."""
+    try:
+        return device_service.get(device_id)
+    except DeviceNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Device not found") from error
 
-    @router.get("/health")
-    def health() -> dict:
-        """Health check endpoint. Returns HTTP 200 with status ok."""
-        return {"status": "ok"}
 
-    return router
+@router.patch(
+    "/devices/{device_id}/status",
+    response_model=DeviceResponse,
+    responses={404: {"description": "The requested device was not found."}},
+)
+def update_device_status(device_id: str, update: StatusUpdate) -> DeviceResponse:
+    """Update a device status and translate missing IDs into HTTP 404."""
+    try:
+        return device_service.update_status(device_id, update.status)
+    except DeviceNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Device not found") from error
+
+
+@router.get("/alerts", response_model=list[AlertResponse])
+def list_alerts() -> list[AlertResponse]:
+    """List alerts created by device status transitions."""
+    return device_service.list_alerts()

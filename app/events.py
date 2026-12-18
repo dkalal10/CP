@@ -1,14 +1,18 @@
-"""Event handlers for device status changes."""
+"""Small event hooks used by the device service."""
+
 from datetime import datetime, timezone
-from app.repositories.contracts import DeviceRepository
+
+from app.models import AlertResponse
+from app.repositories.device_repository import InMemoryDeviceRepository
 
 
-def create_offline_alert(repository: DeviceRepository, device_id: str) -> None:
-    """
-    Create an alert when a device transitions from online to offline.
-    
-    Records the alert with a clear message and UTC timestamp.
-    """
-    message = f"Device {device_id} has transitioned from online to offline"
-    timestamp = datetime.now(timezone.utc)
-    repository.save_alert(device_id, message, timestamp)
+def create_offline_alert(
+    repository: InMemoryDeviceRepository, device_id: str
+) -> AlertResponse:
+    """Create and save an alert as a hook for an offline transition."""
+    alert = AlertResponse(
+        device_id=device_id,
+        message=f"Device {device_id} changed status from online to offline.",
+        timestamp=datetime.now(timezone.utc),
+    )
+    return repository.save_alert(alert)

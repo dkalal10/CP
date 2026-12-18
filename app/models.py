@@ -1,76 +1,77 @@
-"""Device models with validation."""
-from pydantic import BaseModel, field_validator, IPvAnyAddress
-from typing import Literal
+"""Pydantic models for NetPulse requests and responses."""
+
+import ipaddress
 from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+DeviceType = Literal["router", "switch", "server"]
+DeviceStatus = Literal["online", "offline"]
 
 
 class DeviceCreate(BaseModel):
-    """Model for creating a new device."""
-    device_id: str
-    name: str
-    device_type: Literal["router", "switch", "server"]
-    ip_address: str
-    status: Literal["online", "offline"] = "online"
+    """Validated input used to register a network device."""
 
-    @field_validator("ip_address")
-    @classmethod
-    def validate_ipv4(cls, v: str) -> str:
-        """Validate that ip_address is a valid IPv4 address."""
-        try:
-            IPvAnyAddress(v)
-            return v
-        except ValueError:
-            raise ValueError("ip_address must be a valid IPv4 address")
-
-    model_config = {
-        "json_schema_extra": {
+    model_config = ConfigDict(
+        json_schema_extra={
             "examples": [
                 {
                     "device_id": "RTR-101",
                     "name": "Branch Router",
                     "device_type": "router",
                     "ip_address": "192.168.10.1",
-                    "status": "online"
+                    "status": "online",
                 }
             ]
         }
-    }
+    )
+
+    device_id: str = Field(min_length=1)
+    name: str = Field(min_length=1)
+    device_type: DeviceType
+    ip_address: str
+    status: DeviceStatus = "online"
+
+    @field_validator("ip_address")
+    @classmethod
+    def validate_ipv4_address(cls, value: str) -> str:
+        """Accept IPv4 only and keep the standard normalized string form."""
+        try:
+            address = ipaddress.ip_address(value)
+        except ValueError as error:
+            raise ValueError("ip_address must be a valid IPv4 address") from error
+
+        # ip_address() accepts IPv6 too, so check the parsed address family explicitly.
+        if not isinstance(address, ipaddress.IPv4Address):
+            raise ValueError("ip_address must be an IPv4 address")
+        return str(address)
 
 
 class DeviceResponse(BaseModel):
-    """Model for device response."""
+    """Public representation of a registered device."""
+
     device_id: str
     name: str
-    device_type: Literal["router", "switch", "server"]
+    device_type: DeviceType
     ip_address: str
-    status: Literal["online", "offline"]
-
-
-class DeviceSummary(BaseModel):
-    """Summary of registered devices."""
-    total_devices: int
-    online_count: int
-    offline_count: int
-    device_types: list[str]
+    status: DeviceStatus
 
 
 class StatusUpdate(BaseModel):
-    """Model for updating device status."""
-    status: Literal["online", "offline"]
+    """Validated input for changing only a device's status."""
 
-    model_config = {
-        "json_schema_extra": {
-            "examples": [
-                {"status": "offline"},
-                {"status": "online"}
-            ]
-        }
-    }
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"status": "offline"}]}
+    )
+
+    status: DeviceStatus
 
 
 class AlertResponse(BaseModel):
-    """Model for alert response."""
+    """An alert created after a device goes offline."""
+
     device_id: str
     message: str
     timestamp: datetime
-

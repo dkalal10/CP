@@ -1,63 +1,62 @@
-"""Business logic for device management."""
-from app.repositories.contracts import DeviceRepository
-from app.models import DeviceResponse, DeviceSummary
+"""Business rules for registering devices and recording status alerts."""
+
+from __future__ import annotations
+
 from app.events import create_offline_alert
+from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus
+from app.repositories.device_repository import InMemoryDeviceRepository
 
 
 class DeviceAlreadyExistsError(Exception):
-    """Raised when attempting to register a device with duplicate ID."""
-    pass
+    """Raised when a device ID is already registered."""
 
 
 class DeviceNotFoundError(Exception):
-    """Raised when a device is not found."""
-    pass
+    """Raised when a requested device ID is not registered."""
 
 
 class DeviceService:
-    """Service for managing devices and business rules."""
+    """Coordinate repository operations and device-related business rules."""
 
-    def __init__(self, repository: DeviceRepository):
-        """Initialize service with a repository."""
-        self.repository = repository
+    def __init__(self, repository: InMemoryDeviceRepository) -> None:
+        self._repository = repository
 
-    def register(self, device_id: str, name: str, device_type: str,
-                 ip_address: str, status: str = "online") -> DeviceResponse:
-        """Register a new device; raise DeviceAlreadyExistsError if ID exists."""
-        if self.repository.get_device(device_id) is not None:
-            raise DeviceAlreadyExistsError(f"Device {device_id} already exists")
-        return self.repository.add_device(device_id, name, device_type, ip_address, status)
+    def register(self, device: DeviceCreate) -> DeviceResponse:
+        """Register a device unless its ID is already in use."""
+        if self._repository.get_device(device.device_id) is not None:
+            raise DeviceAlreadyExistsError(device.device_id)
+        # A device created offline has no prior online-to-offline transition.
+        return self._repository.add_device(device)
 
-    def list_devices(self) -> list[DeviceResponse]:
-        """List all registered devices."""
-        return self.repository.list_devices()
+    def list(self) -> list[DeviceResponse]:
+        """Return all registered devices."""
+        return self._repository.list_devices()
 
-    def get_device_summary(self) -> DeviceSummary:
-        """Summarize device statuses and distinct device types."""
-        devices = self.repository.list_devices()
-        return DeviceSummary(
-            total_devices=len(devices),
-            online_count=sum(device.status == "online" for device in devices),
-            offline_count=sum(device.status == "offline" for device in devices),
-            device_types=sorted({device.device_type for device in devices}),
-        )
-
-    def get_device(self, device_id: str) -> DeviceResponse:
-        """Get a device by ID; raise DeviceNotFoundError if not found."""
-        device = self.repository.get_device(device_id)
+    def get(self, device_id: str) -> DeviceResponse:
+        """Return a device or raise a service-level not-found error."""
+        device = self._repository.get_device(device_id)
         if device is None:
-            raise DeviceNotFoundError(f"Device {device_id} not found")
+            raise DeviceNotFoundError(device_id)
         return device
 
-    def update_status(self, device_id: str, new_status: str) -> DeviceResponse:
-        """Update device status; check for online-to-offline transition and trigger alert."""
-        device = self.repository.get_device(device_id)
-        if device is None:
-            raise DeviceNotFoundError(f"Device {device_id} not found")
+    def update_status(self, device_id: str, status: DeviceStatus) -> DeviceResponse:
+        """Change status and emit an alert only for online-to-offline transitions."""
+        existing_device = self._repository.get_device(device_id)
+        if existing_device is None:
+            raise DeviceNotFoundError(device_id)
 
-        # Check if transitioning from online to offline
-        old_status = device.status
-        if old_status == "online" and new_status == "offline":
-            create_offline_alert(self.repository, device_id)
+        old_status = existing_device.status
+        updated_device = self._repository.update_status(device_id, status)
+        if updated_device is None:
+            # Keep the service boundary explicit even if storage later changes.
+            raise DeviceNotFoundError(device_id)
 
-        return self.repository.update_status(device_id, new_status)
+        # Comparing the old and requested states prevents duplicate alerts for
+        # repeated offline updates and alerts for all other status changes.
+        if old_status == "online" and status == "offline":
+            create_offline_alert(self._repository, device_id)
+        return updated_device
+
+    def list_alerts(self) -> list[AlertResponse]:
+        """Return recorded alerts without exposing repository storage."""
+        return self._repository.list_alerts()
