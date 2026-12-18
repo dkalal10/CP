@@ -1,4 +1,6 @@
 .venv/
+netpulse.db
+netpulse.db-journal
 __pycache__/
 *.py[cod]
 .pytest_cache/

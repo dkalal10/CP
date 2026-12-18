@@ -2,13 +2,13 @@
 
 ## Project Overview
 
-NetPulse is a small API for an IT operations team to register routers, switches, and servers, inspect their status, and review alerts when a device changes from online to offline. Device records and alerts are held only in Python memory while the application process is running.
+NetPulse is a small API for an IT operations team to register routers, switches, and servers, inspect their status, and review alerts when a device changes from online to offline. The current Lab 3 implementation stores devices and alerts in a local SQLite database.
 
 This learning project does not ping real devices, make external network calls, or monitor a real network. It is not a production monitoring platform.
 
 ## Lab 1: NetPulse Monitoring Architecture
 
-Lab 1 established the working API and the in-memory baseline that Lab 2 extends. The following sections describe that baseline; Lab 2 changes the error mapping and adds the files and endpoints documented below.
+Lab 1 established the working API and the in-memory baseline that Lab 2 extends. The following sections describe that historical baseline; Lab 2 changes error mapping, and Lab 3 replaces the active storage. To reproduce the original in-memory behavior, use the corresponding earlier Git revision, not the current Lab 3 checkout.
 
 ### Learning Objectives
 
@@ -76,7 +76,7 @@ create_offline_alert()
 repository.save_alert()
 ```
 
-The route module creates one shared repository and one service that uses it. Recreating the repository in every endpoint call would make each request see an empty store and lose state between requests.
+In Lab 1, the route module created one shared in-memory repository and service. Lab 3 instead constructs a database-backed repository and service per request.
 
 ### Why This Is a Modular Monolith
 
@@ -161,11 +161,11 @@ Expect HTTP 200 and a device response whose status is `offline`.
 
 4. Run `GET /alerts`. Expect exactly one alert for `RTR-101`, with a message describing the online-to-offline transition.
 5. Repeat the same offline PATCH, then run `GET /alerts` again. The alert count remains one because the service only creates an alert when the previous state was online and the requested state is offline; an already-offline device did not transition.
-6. Submit the same registration again. Expect HTTP 409 because `RTR-101` is already registered in this running process.
+6. Submit the same registration again. Expect HTTP 409 because `RTR-101` is already registered.
 
 ### In-Memory State
 
-The repository is shared by requests handled by the process, so registered devices and alerts remain available during that run. Nothing is written to disk or a database. Restarting the process clears all state; stop the server with Ctrl+C and start it again with the Uvicorn command above for a clean demonstration.
+In Labs 1 and 2, the repository was shared by requests handled by the process, and restarting cleared all state. In the current Lab 3 implementation, data is stored in SQLite and survives a restart.
 
 ### Automated Testing
 
@@ -191,7 +191,7 @@ The service raises `DeviceNotFoundError` and `DeviceAlreadyExistsError`, not HTT
 
 ### Replacing the Repository Later
 
-A future database-backed repository could implement the same operations (`add_device`, `list_devices`, `get_device`, `update_status`, `save_alert`, and `list_alerts`). Lab 2 expresses these operations as a protocol, keeping business rules separate from storage details. This project intentionally does not include a database repository or database dependencies.
+Lab 2 expresses the repository operations (`add_device`, `list_devices`, `get_device`, `update_status`, `save_alert`, and `list_alerts`) as a protocol. Lab 3 supplies a database-backed implementation of those same operations.
 
 ### Troubleshooting
 
@@ -201,11 +201,11 @@ A future database-backed repository could implement the same operations (`add_de
 - **Unexpected missing packages:** Activate the intended virtual environment, then run `python -m pip install -r requirements.txt` using that environment's Python.
 - **Port already in use:** Stop the existing Uvicorn process, or start this server on another port with `python -m uvicorn app.main:app --reload --port 8001`.
 - **HTTP 422:** Check exact field names and allowed values. Device type must be `router`, `switch`, or `server`; status must be `online` or `offline`; the address must be IPv4.
-- **Device already present:** State remains in the current process. Use a different ID or restart Uvicorn to begin with empty in-memory storage.
+- **Device already present:** Use a different ID. In Lab 3, restarting Uvicorn does not remove stored devices.
 
 ### Limitations
 
-- No persistence: process restart clears devices and alerts.
+- Labs 1 and 2 had no persistence; Lab 3 adds SQLite storage.
 - No authentication or authorization.
 - No real network monitoring or device pings.
 - No concurrency guarantees for simultaneous updates.
@@ -213,7 +213,7 @@ A future database-backed repository could implement the same operations (`add_de
 
 ## Lab 2: Python Backend Fundamentals
 
-Lab 2 continues the existing Lab 1 modular monolith and its shared in-memory repository. It adds a structural repository contract, collection-based summaries, centralized domain-error handling, and a deterministic asynchronous probe without changing the original six endpoints or adding a database.
+Lab 2 continues the existing Lab 1 modular monolith and its shared in-memory repository. It adds a structural repository contract, collection-based summaries, centralized domain-error handling, and a deterministic asynchronous probe without changing the original six endpoints. Its original implementation has no database; Lab 3 adds one.
 
 ### Learning and Result
 
@@ -231,11 +231,11 @@ The result is the Lab 1 API plus `GET /devices/summary` and `GET /devices/{devic
 - `app/services/device_service.py`: domain rules and `get_device_summary()`, which reads through `list_devices()`.
 - `app/events.py`: alert hook accepting the repository contract.
 - `app/models.py`: `DeviceSummary` response model alongside the existing validated models.
-- `app/routes/devices.py`: shared repository and service, the static summary route before the device-ID route, and the async probe route.
+- `app/routes/devices.py`: the static summary route before the device-ID route, and the async probe route. Lab 2 used a shared in-memory service; Lab 3 injects a database-backed service.
 - `app/main.py`: centralized 409 and 404 handlers and the existing health endpoint.
 - `app/services/probe.py`: shared simulated probe; `examples/async_probe_demo.py` imports it, and `examples/__init__.py` makes the example runnable as a module.
 - `tests/test_device_service.py`: existing isolated service tests plus summary and probe tests.
-- `requirements.txt`: FastAPI, Uvicorn, Pydantic, and pytest. The lab uses Python 3.11+, VS Code, Git, and GitHub Copilot Chat in Agent mode.
+- `requirements.txt`: FastAPI, Uvicorn, Pydantic, and pytest; Lab 3 adds SQLAlchemy. The labs use Python 3.11+, VS Code, Git, and GitHub Copilot Chat in Agent mode.
 
 ### Step-by-Step Approach
 
@@ -286,7 +286,7 @@ The test suite should pass. The example prints three simulated results for each 
 3. Submit `{"status": "offline"}` to `PATCH /devices/RTR-101/status`. The summary now reports one online and one offline device. `GET /alerts` contains one alert; repeat the same PATCH and confirm it still contains exactly one.
 4. Call `GET /devices/RTR-101/probe`. The response contains `device_id`, `reachable: true`, and `simulated: true`. Check that the device is still offline and the alert count is still one.
 5. Register `RTR-101` again for HTTP 409, request an unknown ID or its probe for HTTP 404, and submit an invalid status for HTTP 422.
-6. Stop and restart Uvicorn. `GET /devices` and `GET /alerts` return empty lists because data exists only in the process's memory.
+6. In the Lab 2 revision, stop and restart Uvicorn: `GET /devices` and `GET /alerts` return empty lists. In Lab 3, the same records persist instead.
 
 ### Lab 2 Output
 
@@ -301,4 +301,89 @@ For submission, capture Swagger results for the two devices, the single offline 
 - If `/devices/summary` returns 404, check that its static route precedes the device-ID route and restart Uvicorn.
 - If the example cannot import `app`, run it from the project root and check `examples/__init__.py` exists.
 - If a registered device's probe returns 404, check that registration and probe use the same shared repository and that the server has not restarted.
-- Restarting Uvicorn intentionally clears devices and alerts. There is no SQL, SQLite, ORM, migration, or persistence in this lab; the next capstone introduces SQLAlchemy and SQLite.
+- Restarting Uvicorn clears devices and alerts in the Lab 2 revision only. Lab 3 introduces SQLAlchemy and SQLite without migrations.
+
+## Lab 3: Database Integration and Python Runtime
+
+Lab 3 builds on the Lab 2 repository protocol and service rules, replacing the active in-memory store with local SQLite persistence. The original eight endpoints, Pydantic models, centralized 409/404 handlers, 422 validation, summary, and simulated probe remain in place. No cloud database, migrations, authentication, logging middleware, or public DELETE endpoint is added.
+
+### Learning and Result
+
+- Use SQLAlchemy 2.x declarative models, an engine, and sessions with SQLite.
+- Replace storage behind the existing `DeviceRepository` without moving business logic into routes or SQLAlchemy.
+- Commit once per successful request and roll back on failure, so an offline status update and its alert are saved together or not at all.
+- Demonstrate Create, Read, Update, and Delete (CRUD) without deleting application data.
+- Isolate database tests using temporary SQLite files and verify data persists across application restarts.
+- Understand how FastAPI, Uvicorn, ASGI, and synchronous database operations interact.
+
+The API creates `netpulse.db` in the current working directory at startup. When started from the project root, the file is in that root and is ignored by Git. Devices and alerts survive server restarts; the probe remains a simulated, non-mutating check. This learning implementation does not guarantee concurrent updates cannot race.
+
+### Files and Tools
+
+- `app/db/database.py`: declarative base, SQLite engine, session factory, and `get_session()` transaction dependency; `check_same_thread=False` supports the sync FastAPI routes.
+- `app/db/models.py`: `DeviceRow` and `AlertRow` database tables, separate from the public Pydantic models.
+- `app/db/dependencies.py`: constructs a `DeviceService` with one SQLAlchemy repository and function-scoped session per request.
+- `app/repositories/sqlalchemy_device_repository.py`: the six existing repository methods, converting database rows to the same Pydantic objects. The in-memory implementation remains available for Lab 2 tests.
+- `app/main.py`: imports the ORM models and creates tables at application startup; exception handlers remain unchanged.
+- `app/routes/devices.py`: injects the service and performs the probe's device lookup through a synchronous dependency.
+- `tests/test_sqlalchemy_repository.py`: temporary-file persistence, domain behavior, rollback, and commit-failure tests; `tests/test_device_service.py` retains the in-memory and async probe tests.
+- `examples/sqlite_crud_demo.py`: a standalone CRUD demonstration using a disposable database.
+- `requirements.txt`: `fastapi>=0.121` and `SQLAlchemy>=2,<3`, plus Uvicorn, Pydantic, and pytest. `.gitignore` excludes `netpulse.db` and Python caches.
+
+### Step-by-Step Approach
+
+1. **Preserve Lab 2.** Check Git status and the existing baseline commit, review the six repository methods and the online-to-offline-only alert rule, and run `python -m pytest -q`. Create a Lab 3 branch from the completed project.
+2. **Install dependencies.** Activate the project environment and run `python -m pip install -r requirements.txt`; use `python -m pip show SQLAlchemy` to check the installed version. FastAPI 0.121 or newer supports the function-scoped yield dependency.
+3. **Create the database.** Define the SQLite engine, session factory, declarative base, device and alert rows, and startup table creation. `get_session()` commits on success, rolls back on an exception, and always closes the session; `netpulse.db` is not committed.
+4. **Implement and inject storage.** Implement the existing protocol with SQLAlchemy `select()`, `session.add()`, and row attribute updates. Inject the repository and service through the request-scoped session; do not commit inside repository methods, the service, or routes.
+5. **Verify atomicity.** The status change and offline alert use the same session and transaction. The rollback test flushes both changes, raises an injected exception, and confirms a separate session sees neither. A request-level test also checks that a failed commit does not return success.
+6. **Demonstrate CRUD and persistence.** Use the API for create, read, and update; run the standalone temporary-database example for delete. Restart Uvicorn without deleting the database and verify the devices, alerts, and summary remain; verify the probe changes none of them.
+7. **Run isolated tests.** Each SQLite test creates its own temporary database and disposes its engine. Run the entire suite and compare the live `/devices` and `/alerts` results before and after pytest.
+8. **Run the ASGI app and save progress.** Open `/docs`, complete the walkthrough, check Git ignores the database and caches, and commit the Lab 3 work. Keep `netpulse.db` out of the submission.
+
+### Python Runtime
+
+Uvicorn is the ASGI server; FastAPI is the ASGI application it serves. ASGI supports asynchronous endpoints such as the simulated probe, while the older WSGI interface is synchronous. SQLAlchemy here uses synchronous sessions: normal `def` routes and the probe's synchronous lookup dependency run in FastAPI's thread pool, so the lookup is not performed directly on the async event loop. The async probe then waits without changing database state.
+
+### Run and Verify
+
+From the project root, activate the virtual environment and run:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip show SQLAlchemy
+python -m pytest -q
+python -m examples.async_probe_demo
+python -m examples.sqlite_crud_demo
+python -m uvicorn app.main:app --reload
+```
+
+Open [Swagger UI](http://127.0.0.1:8000/docs) and check `GET /health`. For the exact counts below, use an empty lab database; otherwise use fresh device IDs and adjust the counts. Only remove an existing `netpulse.db` after stopping Uvicorn and confirming it contains disposable data.
+
+1. Submit the `RTR-101` router and `SW-102` switch JSON from the Lab 2 walkthrough to `POST /devices`. Both begin online and return HTTP 201.
+2. Check `GET /devices`, `GET /devices/RTR-101`, and `GET /devices/summary`. With an empty starting database, the summary reports two devices, two online, zero offline, and types `["router", "switch"]`.
+3. PATCH `RTR-101` with `{"status": "offline"}`. `GET /alerts` shows one new alert; repeat the PATCH and confirm it is still one. The summary now reports one online and one offline.
+4. Call `GET /devices/RTR-101/probe`; it reports `reachable: true` and `simulated: true`. Verify the stored device remains offline and the alert list is unchanged. Check duplicate registration returns 409, unknown devices return 404, and invalid status returns 422.
+5. Stop and restart Uvicorn without deleting `netpulse.db`. The devices and alert remain available. Run `python -m pytest -q` and compare the results again: tests use temporary files, not the live database.
+6. Run `python -m examples.sqlite_crud_demo`: it prints Create, Read, Update, and Delete operations on a temporary database. The API has no DELETE route.
+
+### Lab 3 Output
+
+Swagger endpoints:
+
+![Lab 3 Swagger endpoints](LAB3_output.png)
+
+These responses were captured after restarting Uvicorn: [persisted devices](LAB3_devices.png), [device summary](LAB3_summary.png), and [one offline alert](LAB3_alert.png).
+
+For submission, also capture the passing pytest terminal output and the commit shown by `git log -1 --oneline`; do not submit the database file. Check ignore rules with `git check-ignore -v netpulse.db app/__pycache__/main.cpython-312.py` (the cache filename depends on the Python version).
+
+### Lab 3 Troubleshooting
+
+- **Missing SQLAlchemy:** Activate the project environment and run `python -m pip install "SQLAlchemy>=2,<3"`.
+- **No such table:** Ensure ORM models are imported before startup table creation and that the application and tests use the intended SQLite files.
+- **SQLite thread error:** Check `check_same_thread=False` and the per-request session wiring.
+- **Missing data after restart:** Run from the same project directory; the relative SQLite URL points to `netpulse.db` in the current working directory.
+- **Duplicate alert or partial update:** Verify status and alert share one session and that only `get_session()` commits or rolls back.
+- **Tests affect live data:** Check test dependency overrides and temporary database fixtures; never point tests at `netpulse.db`.
+
+Hands-on 4 introduces structured logging and request tracing; those features are not part of this lab.

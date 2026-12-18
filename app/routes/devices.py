@@ -1,18 +1,21 @@
 """HTTP endpoints for devices and alerts."""
 
-from fastapi import APIRouter, status
+from typing import Annotated
 
+from fastapi import APIRouter, Depends, status
+
+from app.db.dependencies import get_device_service
 from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceSummary, StatusUpdate
-from app.repositories.device_repository import InMemoryDeviceRepository
 from app.services.device_service import DeviceService
 from app.services.probe import simulate_device_probe
 
 
 router = APIRouter()
 
-# These shared objects keep in-memory state available between HTTP requests.
-repository = InMemoryDeviceRepository()
-device_service = DeviceService(repository)
+def get_probe_device(
+    device_id: str, service: Annotated[DeviceService, Depends(get_device_service)]
+) -> DeviceResponse:
+    return service.get(device_id)
 
 
 @router.post(
@@ -21,21 +24,23 @@ device_service = DeviceService(repository)
     status_code=status.HTTP_201_CREATED,
     responses={409: {"description": "A device with this ID already exists."}},
 )
-def register_device(device: DeviceCreate) -> DeviceResponse:
+def register_device(
+    device: DeviceCreate, service: Annotated[DeviceService, Depends(get_device_service)]
+) -> DeviceResponse:
     """Register a device."""
-    return device_service.register(device)
+    return service.register(device)
 
 
 @router.get("/devices", response_model=list[DeviceResponse])
-def list_devices() -> list[DeviceResponse]:
+def list_devices(service: Annotated[DeviceService, Depends(get_device_service)]) -> list[DeviceResponse]:
     """List all registered devices."""
-    return device_service.list()
+    return service.list()
 
 
 @router.get("/devices/summary", response_model=DeviceSummary)
-def get_device_summary() -> DeviceSummary:
+def get_device_summary(service: Annotated[DeviceService, Depends(get_device_service)]) -> DeviceSummary:
     """Summarize registered devices."""
-    return device_service.get_device_summary()
+    return service.get_device_summary()
 
 
 @router.get(
@@ -43,18 +48,21 @@ def get_device_summary() -> DeviceSummary:
     response_model=DeviceResponse,
     responses={404: {"description": "The requested device was not found."}},
 )
-def get_device(device_id: str) -> DeviceResponse:
+def get_device(
+    device_id: str, service: Annotated[DeviceService, Depends(get_device_service)]
+) -> DeviceResponse:
     """Retrieve one device by its ID."""
-    return device_service.get(device_id)
+    return service.get(device_id)
 
 
 @router.get(
     "/devices/{device_id}/probe",
     responses={404: {"description": "The requested device was not found."}},
 )
-async def probe_device(device_id: str) -> dict[str, str | bool]:
+async def probe_device(
+    device_id: str, device: Annotated[DeviceResponse, Depends(get_probe_device)]
+) -> dict[str, str | bool]:
     """Simulate a probe for a registered device without changing state."""
-    device_service.get(device_id)
     return await simulate_device_probe(device_id)
 
 
@@ -63,12 +71,15 @@ async def probe_device(device_id: str) -> dict[str, str | bool]:
     response_model=DeviceResponse,
     responses={404: {"description": "The requested device was not found."}},
 )
-def update_device_status(device_id: str, update: StatusUpdate) -> DeviceResponse:
+def update_device_status(
+    device_id: str, update: StatusUpdate,
+    service: Annotated[DeviceService, Depends(get_device_service)],
+) -> DeviceResponse:
     """Update a device status."""
-    return device_service.update_status(device_id, update.status)
+    return service.update_status(device_id, update.status)
 
 
 @router.get("/alerts", response_model=list[AlertResponse])
-def list_alerts() -> list[AlertResponse]:
+def list_alerts(service: Annotated[DeviceService, Depends(get_device_service)]) -> list[AlertResponse]:
     """List alerts created by device status transitions."""
-    return device_service.list_alerts()
+    return service.list_alerts()
