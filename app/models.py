@@ -28,11 +28,16 @@ class DeviceCreate(BaseModel):
         }
     )
 
-    device_id: str = Field(min_length=1)
-    name: str = Field(min_length=1)
+    device_id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
     device_type: DeviceType
     ip_address: str
     status: DeviceStatus = "online"
+
+    @field_validator("device_id", "name", mode="before")
+    @classmethod
+    def strip_device_text(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator("ip_address")
     @classmethod

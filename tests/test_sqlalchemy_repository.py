@@ -4,12 +4,14 @@ import asyncio
 from contextlib import contextmanager
 from datetime import timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db import database
+from app.auth import get_current_user
 from app.db.database import Base, get_session
 from app.main import app
 from app.models import DeviceCreate
@@ -127,7 +129,11 @@ def test_commit_failure_does_not_send_success(unit_of_work, monkeypatch: pytest.
         with pytest.raises(RuntimeError, match="injected commit failure"):
             await app(scope, receive, send)
 
-    asyncio.run(request())
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="admin")
+    try:
+        asyncio.run(request())
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
     assert next(message["status"] for message in messages if message["type"] == "http.response.start") == 500
     with Session(engine) as session:
         assert DeviceService(SQLAlchemyDeviceRepository(session)).list() == []

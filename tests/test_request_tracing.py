@@ -6,6 +6,7 @@ import logging
 import re
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +14,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db.database import Base, get_session
+from app.auth import get_current_user
 from app.main import app
 from app.services import device_service as device_service_module
 from app.services.device_service import DeviceService
@@ -41,6 +43,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(app.router, "lifespan_context", no_database_lifespan)
     app.dependency_overrides[get_session] = override_get_session
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="admin")
     try:
         with TestClient(app, raise_server_exceptions=False) as test_client:
             yield test_client

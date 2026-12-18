@@ -5,3 +5,6 @@ uvicorn[standard]
 pydantic
 pytest
 httpx
+PyJWT>=2.8,<3
+pwdlib[argon2]>=0.2,<1
+python-dotenv>=1,<2

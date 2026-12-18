@@ -1,12 +1,14 @@
 """Analytics queries against isolated SQLite databases."""
 
 from datetime import datetime
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db.database import Base, get_session
+from app.auth import get_current_user
 from app.db.models import AlertRow, DeviceRow
 from app.main import app
 from app.repositories.analytics_repository import get_device_analytics
@@ -53,6 +55,7 @@ def test_grouped_join_having_latest_and_endpoint(tmp_path):
             yield session
 
     app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(role="admin")
     try:
         response = TestClient(app).get("/analytics/devices", headers={"X-Request-ID": "analytics-test"})
         assert response.status_code == 200
@@ -60,4 +63,5 @@ def test_grouped_join_having_latest_and_endpoint(tmp_path):
         assert response.json()["repeated_alert_devices"][0]["device_id"] == "R1"
     finally:
         app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_current_user, None)
         engine.dispose()

@@ -8,3 +8,6 @@ __pycache__/
 .vscode/*.log
 *.swp
 *~
+.env
+.jwt-secret
+.jwt-secret-*

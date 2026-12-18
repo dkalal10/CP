@@ -12,6 +12,7 @@ NetPulse is a learning API for registering network devices, tracking status chan
 6. **Lab 6: React Device Management** — Adds device registration and backend-powered search and filters to the existing dashboard. **Status: Completed.** [Detailed Lab 6 documentation](labs/lab-6/README.md)
 7. **Lab 7: Advanced SQLite Analytics** — Adds SQL-backed device and alert analytics, a dashboard, and a reversible demo alert seed. **Status: Completed.** [Detailed Lab 7 documentation](labs/lab-7/README.md)
 8. **Lab 8: Django Fundamentals & Admin** — Builds an independent Django device inventory, Admin, ORM seed and server-rendered dashboard. **Status: Completed.** [Detailed Lab 8 documentation](LAB8_django/README.md)
+9. **Lab 9: Authentication & Secure Coding** — Adds Argon2 passwords, JWT login, database-backed Admin/Viewer authorization, and a protected React dashboard. Demo passwords must be configured locally before seeding. [Detailed Lab 9 documentation](labs/lab-9/README.md) | [Security assessment](SECURITY_ASSESSMENT.md)
 
 Detailed instructions, implementation notes, commands, verification steps, and output screenshots are available in the linked lab README files. Labs 1–3 remain together in the preserved root-level document; current and future labs have their own documentation.
 
@@ -26,3 +27,4 @@ Detailed instructions, implementation notes, commands, verification steps, and o
 - `labs/lab-6/` — Lab 6 documentation and its captured dashboard output.
 - `labs/lab-7/` — Lab 7 analytics documentation and dashboard evidence.
 - `LAB8_django/` — Independent Django project, application, tests, and Lab 8 documentation; it does not use the earlier SQLite database.
+- `labs/lab-9/` — Authentication lab instructions and synthetic-data browser evidence.

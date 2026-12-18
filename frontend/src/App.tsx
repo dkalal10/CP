@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import './App.css'
+import { useAuth } from './auth-context'
+import LoginPage from './LoginPage'
 
 type DeviceStatus = 'online' | 'offline'
 type DeviceType = 'router' | 'switch' | 'server'
@@ -43,11 +45,11 @@ const emptyRegistration: DeviceRegistration = {
   ip_address: '',
 }
 
-async function fetchDevices(query: URLSearchParams, signal: AbortSignal): Promise<Device[]> {
+async function fetchDevices(query: URLSearchParams, signal: AbortSignal, request: (path: string, init?: RequestInit) => Promise<Response>): Promise<Device[]> {
   const suffix = query.toString()
-  const response = await fetch(`/devices${suffix ? `?${suffix}` : ''}`, { signal })
+  const response = await request(`/devices${suffix ? `?${suffix}` : ''}`, { signal })
   if (!response.ok) {
-    throw new Error(`Device request failed with HTTP ${response.status}`)
+    throw new Error(response.status === 403 ? 'Insufficient permissions.' : `Device request failed with HTTP ${response.status}`)
   }
   const records: unknown = await response.json()
   if (!Array.isArray(records)) {
@@ -74,6 +76,12 @@ async function registrationError(response: Response): Promise<string> {
 }
 
 function App() {
+  const { session } = useAuth()
+  return session ? <Dashboard key={session.token} /> : <LoginPage />
+}
+
+function Dashboard() {
+  const { session, request, logout } = useAuth()
   const [state, setState] = useState<DashboardState>({ kind: 'loading' })
   const [analytics, setAnalytics] = useState<AnalyticsState>({ kind: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
@@ -88,9 +96,9 @@ function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch('/analytics/devices', { signal: controller.signal })
+    request('/analytics/devices', { signal: controller.signal })
       .then((response) => {
-        if (!response.ok) throw new Error(`Analytics request failed with HTTP ${response.status}`)
+        if (!response.ok) throw new Error(response.status === 403 ? 'Insufficient permissions.' : `Analytics request failed with HTTP ${response.status}`)
         return response.json() as Promise<DeviceAnalytics>
       })
       .then((data) => {
@@ -105,7 +113,7 @@ function App() {
         }
       })
     return () => controller.abort()
-  }, [reloadKey])
+  }, [reloadKey, request])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -113,7 +121,7 @@ function App() {
     if (search) query.set('search', search)
     if (status) query.set('status', status)
     if (deviceType) query.set('device_type', deviceType)
-    fetchDevices(query, controller.signal)
+    fetchDevices(query, controller.signal, request)
       .then((devices) => {
         if (!controller.signal.aborted) setState({ kind: 'ready', devices })
       })
@@ -126,7 +134,7 @@ function App() {
         }
       })
     return () => controller.abort()
-  }, [reloadKey, search, status, deviceType])
+  }, [reloadKey, search, status, deviceType, request])
 
   function refreshInventory() {
     setState({ kind: 'loading' })
@@ -149,7 +157,7 @@ function App() {
     setSubmitting(true)
     setFormError('')
     try {
-      const response = await fetch('/devices', {
+      const response = await request('/devices', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(device),
@@ -172,6 +180,20 @@ function App() {
     }
   }
 
+  async function changeStatus(device: Device) {
+    setFormError('')
+    try {
+      const response = await request(`/devices/${encodeURIComponent(device.device_id)}/status`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: device.status === 'online' ? 'offline' : 'online' }),
+      })
+      if (!response.ok) throw new Error(response.status === 403 ? 'Insufficient permissions.' : `Status update failed with HTTP ${response.status}`)
+      refreshInventory()
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to update status.')
+    }
+  }
+
   const devices = state.kind === 'ready' ? state.devices : []
   const analyticsData = analytics.kind === 'ready' ? analytics.data : null
   const filtered = Boolean(search || status || deviceType)
@@ -189,7 +211,9 @@ function App() {
         </a>
         <div className="topbar-meta">
           <span className="environment"><span /> Live inventory</span>
-          <a className="api-link" href="http://127.0.0.1:8000/docs" target="_blank" rel="noreferrer">
+          <span>{session?.user.username} ({session?.user.role})</span>
+          <button type="button" className="refresh-button" onClick={logout}>Logout</button>
+          <a className="api-link" href="http://127.0.0.1:8001/docs" target="_blank" rel="noreferrer">
             API docs
           </a>
         </div>
@@ -203,7 +227,7 @@ function App() {
             <p className="page-description">Live status across your managed network.</p>
           </div>
           <div className="heading-actions">
-            <button
+            {session?.user.role === 'admin' && <button
               className="primary-button"
               type="button"
               onClick={() => {
@@ -214,7 +238,7 @@ function App() {
               }}
             >
               Add Device
-            </button>
+            </button>}
             <button
               className="refresh-button"
               type="button"
@@ -265,6 +289,7 @@ function App() {
           </section>
         )}
         {success && <p className="success-message" role="status">{success}</p>}
+        {!formOpen && formError && <p className="form-error" role="alert">{formError}</p>}
 
         <section className="summary-grid" aria-label="Device summary">
           <SummaryCard label="Total devices" value={analyticsData?.total_devices ?? '—'} tone="total" />
@@ -345,6 +370,7 @@ function App() {
                     <th scope="col">Type</th>
                     <th scope="col">IP address</th>
                     <th scope="col">Status</th>
+                    {session?.user.role === 'admin' && <th scope="col">Action</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -360,6 +386,7 @@ function App() {
                           {device.status}
                         </span>
                       </td>
+                      {session?.user.role === 'admin' && <td><button className="refresh-button" type="button" onClick={() => void changeStatus(device)}>Set {device.status === 'online' ? 'offline' : 'online'}</button></td>}
                     </tr>
                   ))}
                 </tbody>

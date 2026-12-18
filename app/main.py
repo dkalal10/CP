@@ -6,14 +6,18 @@ from time import perf_counter
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 import structlog
 
 from app.db import models as db_models
 from app.db.database import engine
+from app.config import CORS_ORIGINS
 from app.logging_config import configure_logging, safe_device_id
 from app.routes.analytics import router as analytics_router
 from app.routes.devices import router as devices_router
+from app.routes.auth import router as auth_router
 from app.services.device_service import DeviceAlreadyExistsError, DeviceNotFoundError
 
 
@@ -36,6 +40,11 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+app.add_middleware(
+    CORSMiddleware, allow_origins=list(CORS_ORIGINS),
+    allow_methods=["GET", "POST", "PATCH"], allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+)
+app.include_router(auth_router)
 app.include_router(devices_router)
 app.include_router(analytics_router)
 
@@ -54,6 +63,11 @@ async def request_id_middleware(request: Request, call_next):
         response = await call_next(request)
         status_code = response.status_code
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        if request.url.path.startswith("/auth/"):
+            response.headers["Cache-Control"] = "no-store"
         return response
     except Exception as error:
         logger.exception("request_failed", error_type=type(error).__name__)
@@ -83,6 +97,14 @@ def device_already_exists_handler(
     return JSONResponse(status_code=409, content={"detail": "Device ID already exists"})
 
 
+@app.exception_handler(RequestValidationError)
+def validation_error_handler(request: Request, error: RequestValidationError) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": [
+        {"loc": list(item["loc"]), "msg": item["msg"], "type": item["type"]}
+        for item in error.errors()
+    ]})
+
+
 @app.exception_handler(DeviceNotFoundError)
 def device_not_found_handler(request: Request, error: DeviceNotFoundError) -> JSONResponse:
     logger.warning(
@@ -96,7 +118,13 @@ def device_not_found_handler(request: Request, error: DeviceNotFoundError) -> JS
 @app.exception_handler(Exception)
 def unexpected_error_handler(request: Request, error: Exception) -> PlainTextResponse:
     request_id = getattr(request.state, "request_id", None)
-    headers = {"X-Request-ID": request_id} if request_id else {}
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+    }
+    if request_id:
+        headers["X-Request-ID"] = request_id
     return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
 
 
