@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db.database import Base, get_session
 from app.main import app
+from app.services import device_service as device_service_module
 from app.services.device_service import DeviceService
 
 
@@ -89,6 +90,65 @@ def test_generated_request_id_and_completion_log(
     assert isinstance(completed["duration_ms"], float)
     assert completed["level"] == "info"
     assert isinstance(completed["timestamp"], str)
+
+
+def test_device_list_filters_search_sorting_and_pagination(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    devices = [
+        ("DEV-004", "Cisco-Core", "router", "192.168.10.4", "offline"),
+        ("DEV-001", "Cisco-Edge", "switch", "192.168.10.1", "online"),
+        ("DEV-003", "Office-Router", "router", "192.168.10.3", "online"),
+        ("DEV-002", "Lab-Server", "server", "192.168.10.2", "offline"),
+    ]
+    for device_id, name, device_type, ip_address, device_status in devices:
+        response = client.post(
+            "/devices",
+            json={
+                "device_id": device_id,
+                "name": name,
+                "device_type": device_type,
+                "ip_address": ip_address,
+                "status": device_status,
+            },
+        )
+        assert response.status_code == 201
+
+    assert [row["device_id"] for row in client.get("/devices").json()] == [
+        "DEV-001",
+        "DEV-002",
+        "DEV-003",
+        "DEV-004",
+    ]
+    assert [row["device_id"] for row in client.get("/devices?status=offline").json()] == [
+        "DEV-002",
+        "DEV-004",
+    ]
+    assert [
+        row["device_id"]
+        for row in client.get("/devices?device_type=router").json()
+    ] == ["DEV-003", "DEV-004"]
+    assert [row["device_id"] for row in client.get("/devices?search=cIsCo").json()] == [
+        "DEV-001",
+        "DEV-004",
+    ]
+    assert [
+        row["device_id"]
+        for row in client.get("/devices?limit=2&offset=1").json()
+    ] == ["DEV-002", "DEV-003"]
+
+    monkeypatch.setattr(device_service_module, "DEFAULT_PAGE_SIZE", 2)
+    assert [
+        row["device_id"] for row in client.get("/devices?offset=1").json()
+    ] == ["DEV-002", "DEV-003"]
+    assert len(client.get("/devices").json()) == 4
+
+
+@pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1"])
+def test_device_list_rejects_invalid_pagination(client: TestClient, query: str) -> None:
+    response = client.get(f"/devices?{query}")
+
+    assert response.status_code == 422
 
 
 def test_supplied_and_invalid_request_ids(client: TestClient) -> None:

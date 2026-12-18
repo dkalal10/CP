@@ -8,6 +8,7 @@ NetPulse is a learning API for registering network devices, tracking status chan
 2. **Lab 2: Python Backend Fundamentals** — Adds the repository protocol, device summary and simulated probe endpoints, and centralized domain-error handling. **Status: Completed.** [Detailed Lab 2 documentation](LABS_1_TO_3.md#lab-2-python-backend-fundamentals)
 3. **Lab 3: Database Integration and Python Runtime** — Replaces active in-memory storage with SQLite persistence while preserving the API and transaction boundary. **Status: Completed.** [Detailed Lab 3 documentation](LABS_1_TO_3.md#lab-3-database-integration-and-python-runtime)
 4. **Lab 4: Structured Logging & Request Tracing** — Adds safe JSON application events, one validated request ID per HTTP request, request completion logging, and focused isolated tests. **Status: Completed.** [Detailed Lab 4 documentation](labs/lab-4/README.md)
+5. **Lab 5: Advanced FastAPI & React Dashboard** — Adds filterable and paginated device listing, a repeatable SQLite demo seed, and a React inventory dashboard backed by FastAPI. **Status: Completed.** [Detailed Lab 5 documentation](labs/lab-5/README.md)
 
 Detailed instructions, implementation notes, commands, verification steps, and output screenshots are available in the linked lab README files. Labs 1–3 remain together in the preserved root-level document; current and future labs have their own documentation.
 
@@ -18,8 +19,7 @@ Detailed instructions, implementation notes, commands, verification steps, and o
 - `examples/` — Async probe and disposable SQLite CRUD demonstrations.
 - `LABS_1_TO_3.md` — Existing detailed documentation and outputs for Labs 1–3.
 - `labs/lab-4/` — Lab 4 documentation and its captured Swagger output.
-
-## Lab 1: NetPulse Monitoring Architecture
+- `labs/lab-5/` — Lab 5 documentation and its captured React dashboard output.
 
 Lab 1 established the working API and the in-memory baseline that Lab 2 extends. The following sections describe that historical baseline; Lab 2 changes error mapping, and Lab 3 replaces the active storage. To reproduce the original in-memory behavior, use the corresponding earlier Git revision, not the current Lab 3 checkout.
 

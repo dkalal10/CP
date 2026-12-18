@@ -2,12 +2,20 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 import structlog
 
 from app.db.dependencies import get_device_service
 from app.logging_config import safe_device_id
-from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceSummary, StatusUpdate
+from app.models import (
+    AlertResponse,
+    DeviceCreate,
+    DeviceResponse,
+    DeviceStatus,
+    DeviceSummary,
+    DeviceType,
+    StatusUpdate,
+)
 from app.services.device_service import DeviceService
 from app.services.probe import simulate_device_probe
 
@@ -39,9 +47,22 @@ def register_device(
 
 
 @router.get("/devices", response_model=list[DeviceResponse])
-def list_devices(service: Annotated[DeviceService, Depends(get_device_service)]) -> list[DeviceResponse]:
-    """List all registered devices."""
-    return service.list()
+def list_devices(
+    service: Annotated[DeviceService, Depends(get_device_service)],
+    status: DeviceStatus | None = None,
+    device_type: DeviceType | None = None,
+    search: str | None = None,
+    limit: Annotated[int | None, Query(ge=1, le=100)] = None,
+    offset: Annotated[int | None, Query(ge=0)] = None,
+) -> list[DeviceResponse]:
+    """List devices with optional filters and pagination."""
+    return service.list(
+        status=status,
+        device_type=device_type,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/devices/summary", response_model=DeviceSummary)

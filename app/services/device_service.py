@@ -6,11 +6,19 @@ import structlog
 
 from app.events import create_offline_alert
 from app.logging_config import safe_device_id
-from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus, DeviceSummary
+from app.models import (
+    AlertResponse,
+    DeviceCreate,
+    DeviceResponse,
+    DeviceStatus,
+    DeviceSummary,
+    DeviceType,
+)
 from app.repositories.contracts import DeviceRepository
 
 
 logger = structlog.get_logger(__name__)
+DEFAULT_PAGE_SIZE = 20
 
 
 class DeviceAlreadyExistsError(Exception):
@@ -39,9 +47,43 @@ class DeviceService:
         )
         return registered_device
 
-    def list(self) -> list[DeviceResponse]:
-        """Return all registered devices."""
-        return self._repository.list_devices()
+    def list(
+        self,
+        status: DeviceStatus | None = None,
+        device_type: DeviceType | None = None,
+        search: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[DeviceResponse]:
+        """Filter and page devices while keeping unpaged reads complete."""
+        devices = self._repository.list_devices()
+        if status is not None:
+            devices = [device for device in devices if device.status == status]
+        if device_type is not None:
+            devices = [device for device in devices if device.device_type == device_type]
+        if search:
+            term = search.casefold()
+            devices = [
+                device
+                for device in devices
+                if term
+                in " ".join(
+                    (
+                        device.device_id,
+                        device.name,
+                        device.device_type,
+                        device.ip_address,
+                    )
+                ).casefold()
+            ]
+
+        devices.sort(key=lambda device: device.device_id)
+        if limit is None and offset is None:
+            return devices
+
+        start = offset or 0
+        page_size = limit if limit is not None else DEFAULT_PAGE_SIZE
+        return devices[start : start + page_size]
 
     def get_device_summary(self) -> DeviceSummary:
         """Summarize device statuses and sorted unique types."""
