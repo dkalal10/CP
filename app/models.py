@@ -59,6 +59,15 @@ class DeviceResponse(BaseModel):
     status: DeviceStatus
 
 
+class DeviceSummary(BaseModel):
+    """Counts and unique types of registered devices."""
+
+    total_devices: int
+    online_count: int
+    offline_count: int
+    device_types: list[DeviceType]
+
+
 class StatusUpdate(BaseModel):
     """Validated input for changing only a device's status."""
 

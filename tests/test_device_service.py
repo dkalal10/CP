@@ -1,5 +1,6 @@
 """Isolated tests for device service rules using real in-memory storage."""
 
+import asyncio
 from datetime import datetime, timezone
 
 import pytest
@@ -12,6 +13,7 @@ from app.services.device_service import (
     DeviceNotFoundError,
     DeviceService,
 )
+from app.services.probe import simulate_device_probe
 
 
 @pytest.fixture
@@ -116,3 +118,41 @@ def test_device_normalizes_ipv4_address() -> None:
     device = make_device(ip_address="192.168.10.1")
 
     assert device.ip_address == "192.168.10.1"
+
+
+def test_empty_device_summary(
+    service_and_repository: tuple[DeviceService, InMemoryDeviceRepository],
+) -> None:
+    service, _ = service_and_repository
+
+    assert service.get_device_summary().model_dump() == {
+        "total_devices": 0,
+        "online_count": 0,
+        "offline_count": 0,
+        "device_types": [],
+    }
+
+
+def test_device_summary_counts_and_sorts_unique_types(
+    service_and_repository: tuple[DeviceService, InMemoryDeviceRepository],
+) -> None:
+    service, _ = service_and_repository
+    service.register(make_device(device_id="SW-102", device_type="switch"))
+    service.register(make_device(device_id="RTR-101", device_type="router"))
+    service.register(make_device(device_id="RTR-103", device_type="router"))
+    service.update_status("RTR-101", "offline")
+
+    assert service.get_device_summary().model_dump() == {
+        "total_devices": 3,
+        "online_count": 2,
+        "offline_count": 1,
+        "device_types": ["router", "switch"],
+    }
+
+
+def test_simulated_device_probe() -> None:
+    assert asyncio.run(simulate_device_probe("RTR-101")) == {
+        "device_id": "RTR-101",
+        "reachable": True,
+        "simulated": True,
+    }
