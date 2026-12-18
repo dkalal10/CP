@@ -10,10 +10,12 @@ NetPulse is a learning API for registering network devices, tracking status chan
 4. **Lab 4: Structured Logging & Request Tracing** — Adds safe JSON application events, one validated request ID per HTTP request, request completion logging, and focused isolated tests. **Status: Completed.** [Detailed Lab 4 documentation](labs/lab-4/README.md)
 5. **Lab 5: Advanced FastAPI & React Dashboard** — Adds filterable and paginated device listing, a repeatable SQLite demo seed, and a React inventory dashboard backed by FastAPI. **Status: Completed.** [Detailed Lab 5 documentation](labs/lab-5/README.md)
 6. **Lab 6: React Device Management** — Adds device registration and backend-powered search and filters to the existing dashboard. **Status: Completed.** [Detailed Lab 6 documentation](labs/lab-6/README.md)
+7. **Lab 7: Advanced SQLite Analytics** — Adds SQL-backed device and alert analytics, a dashboard, and a reversible demo alert seed. **Status: Completed.** [Detailed Lab 7 documentation](labs/lab-7/README.md)
 
 Detailed instructions, implementation notes, commands, verification steps, and output screenshots are available in the linked lab README files. Labs 1–3 remain together in the preserved root-level document; current and future labs have their own documentation.
 
 ## Repository Structure
+
 - `app/` — FastAPI application, device routes and service, repositories, and SQLite setup.
 - `tests/` — Isolated service, repository, transaction, and request-tracing tests.
 - `examples/` — Async probe and disposable SQLite CRUD demonstrations.
@@ -21,6 +23,7 @@ Detailed instructions, implementation notes, commands, verification steps, and o
 - `labs/lab-4/` — Lab 4 documentation and its captured Swagger output.
 - `labs/lab-5/` — Lab 5 documentation and its captured React dashboard output.
 - `labs/lab-6/` — Lab 6 documentation and its captured dashboard output.
+- `labs/lab-7/` — Lab 7 analytics documentation and dashboard evidence.
 
 Lab 1 established the working API and the in-memory baseline that Lab 2 extends. The following sections describe that historical baseline; Lab 2 changes error mapping, and Lab 3 replaces the active storage. To reproduce the original in-memory behavior, use the corresponding earlier Git revision, not the current Lab 3 checkout.
 

@@ -19,6 +19,23 @@ type DashboardState =
 
 type DeviceRegistration = Omit<Device, 'status'>
 
+type AlertCount = { device_id: string; name: string; alert_count: number }
+type DeviceAnalytics = {
+  total_devices: number
+  online_devices: number
+  offline_devices: number
+  by_type: { device_type: string; total: number; online: number; offline: number }[]
+  by_status: Record<string, number>
+  total_alerts: number
+  alerts_per_device: AlertCount[]
+  repeated_alert_devices: AlertCount[]
+  latest_alerts: { id: number; device_id: string; name: string; message: string; timestamp: string }[]
+}
+type AnalyticsState =
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'ready'; data: DeviceAnalytics }
+
 const emptyRegistration: DeviceRegistration = {
   device_id: '',
   name: '',
@@ -58,7 +75,7 @@ async function registrationError(response: Response): Promise<string> {
 
 function App() {
   const [state, setState] = useState<DashboardState>({ kind: 'loading' })
-  const [summary, setSummary] = useState<DashboardState>({ kind: 'loading' })
+  const [analytics, setAnalytics] = useState<AnalyticsState>({ kind: 'loading' })
   const [reloadKey, setReloadKey] = useState(0)
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState('')
@@ -71,15 +88,19 @@ function App() {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetchDevices(new URLSearchParams(), controller.signal)
-      .then((devices) => {
-        if (!controller.signal.aborted) setSummary({ kind: 'ready', devices })
+    fetch('/analytics/devices', { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Analytics request failed with HTTP ${response.status}`)
+        return response.json() as Promise<DeviceAnalytics>
+      })
+      .then((data) => {
+        if (!controller.signal.aborted) setAnalytics({ kind: 'ready', data })
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted) {
-          setSummary({
+          setAnalytics({
             kind: 'error',
-            message: error instanceof Error ? error.message : 'Unable to load device summary.',
+            message: error instanceof Error ? error.message : 'Unable to load analytics.',
           })
         }
       })
@@ -109,7 +130,7 @@ function App() {
 
   function refreshInventory() {
     setState({ kind: 'loading' })
-    setSummary({ kind: 'loading' })
+    setAnalytics({ kind: 'loading' })
     setReloadKey((key) => key + 1)
   }
 
@@ -152,9 +173,7 @@ function App() {
   }
 
   const devices = state.kind === 'ready' ? state.devices : []
-  const allDevices = summary.kind === 'ready' ? summary.devices : []
-  const onlineCount = allDevices.filter((device) => device.status === 'online').length
-  const offlineCount = allDevices.filter((device) => device.status === 'offline').length
+  const analyticsData = analytics.kind === 'ready' ? analytics.data : null
   const filtered = Boolean(search || status || deviceType)
 
   return (
@@ -248,11 +267,13 @@ function App() {
         {success && <p className="success-message" role="status">{success}</p>}
 
         <section className="summary-grid" aria-label="Device summary">
-          <SummaryCard label="Total devices" value={summary.kind === 'ready' ? allDevices.length : '—'} tone="total" />
-          <SummaryCard label="Online" value={summary.kind === 'ready' ? onlineCount : '—'} tone="online" />
-          <SummaryCard label="Offline" value={summary.kind === 'ready' ? offlineCount : '—'} tone="offline" />
+          <SummaryCard label="Total devices" value={analyticsData?.total_devices ?? '—'} tone="total" />
+          <SummaryCard label="Online" value={analyticsData?.online_devices ?? '—'} tone="online" />
+          <SummaryCard label="Offline" value={analyticsData?.offline_devices ?? '—'} tone="offline" />
         </section>
-        {summary.kind === 'error' && <p className="form-error" role="alert">Summary unavailable: {summary.message}</p>}
+        {analytics.kind === 'loading' && <p role="status">Loading analytics…</p>}
+        {analytics.kind === 'error' && <p className="form-error" role="alert">Analytics unavailable: {analytics.message}</p>}
+        {analyticsData && <AnalyticsView data={analyticsData} />}
 
         <section className="inventory-section" aria-labelledby="inventory-title">
           <div className="section-heading">
@@ -360,6 +381,48 @@ type SummaryCardProps = {
   label: string
   value: number | string
   tone: 'total' | 'online' | 'offline'
+}
+
+function AnalyticsView({ data }: { data: DeviceAnalytics }) {
+  return (
+    <div className="analytics-layout">
+      <section className="analytics-section" aria-labelledby="device-analytics-title">
+        <div className="analytics-heading">
+          <h2 id="device-analytics-title">Device Analytics</h2>
+          <div className="chart-legend"><span className="legend-online" /> Online <span className="legend-offline" /> Offline</div>
+        </div>
+        {data.by_type.length === 0 ? <p className="analytics-empty">No devices registered.</p> : (
+          <div className="distribution">
+            {data.by_type.map((group) => (
+              <div className="distribution-row" key={group.device_type}>
+                <div className="distribution-label"><strong>{group.device_type}</strong><span>{group.online} online / {group.offline} offline</span></div>
+                <div className="bar-track" role="img" aria-label={`${group.device_type}: ${group.online} online and ${group.offline} offline`}>
+                  <span className="bar-online" style={{ width: `${group.total ? group.online / group.total * 100 : 0}%` }} />
+                  <span className="bar-offline" style={{ width: `${group.total ? group.offline / group.total * 100 : 0}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className="analytics-section" aria-labelledby="alert-analytics-title">
+        <div className="analytics-heading"><h2 id="alert-analytics-title">Alert Analytics</h2></div>
+        <div className="alert-totals"><div><strong>{data.total_alerts}</strong><span>Total alerts</span></div><div><strong>{data.repeated_alert_devices.length}</strong><span>Repeated-alert devices</span></div></div>
+        <h3>Repeated alerts</h3>
+        {data.repeated_alert_devices.length === 0 ? <p className="analytics-empty">No repeated alerts.</p> : (
+          <div className="table-scroll"><table><thead><tr><th>Device</th><th>Name</th><th>Alerts</th></tr></thead><tbody>
+            {data.repeated_alert_devices.map((device) => <tr key={device.device_id}><td className="device-id">{device.device_id}</td><td>{device.name}</td><td>{device.alert_count}</td></tr>)}
+          </tbody></table></div>
+        )}
+        <h3>Latest alerts by device</h3>
+        {data.latest_alerts.length === 0 ? <p className="analytics-empty">No alerts recorded.</p> : (
+          <div className="latest-alerts">{data.latest_alerts.map((alert) => (
+            <article className="latest-alert" key={alert.id}><div><strong>{alert.name}</strong><span>{alert.device_id}</span></div><p>{alert.message}</p><time dateTime={alert.timestamp}>{new Date(alert.timestamp.endsWith('Z') || /[+-]\d\d:\d\d$/.test(alert.timestamp) ? alert.timestamp : `${alert.timestamp}Z`).toLocaleString()}</time></article>
+          ))}</div>
+        )}
+      </section>
+    </div>
+  )
 }
 
 function SummaryCard({ label, value, tone }: SummaryCardProps) {
