@@ -1,10 +1,23 @@
-# NetPulse – Network Monitoring Architecture
+# NetPulse
 
-## Project Overview
+NetPulse is a learning API for registering network devices, tracking status changes, and recording offline alerts. It is a local SQLite application, not a production monitoring platform.
 
-NetPulse is a small API for an IT operations team to register routers, switches, and servers, inspect their status, and review alerts when a device changes from online to offline. The current Lab 3 implementation stores devices and alerts in a local SQLite database.
+## Lab Index
 
-This learning project does not ping real devices, make external network calls, or monitor a real network. It is not a production monitoring platform.
+1. **Lab 1: NetPulse Monitoring Architecture** — Establishes the FastAPI endpoints, layered design, in-memory repository, and offline-transition alert rule. **Status: Completed.** [Detailed Lab 1 documentation](LABS_1_TO_3.md#lab-1-netpulse-monitoring-architecture)
+2. **Lab 2: Python Backend Fundamentals** — Adds the repository protocol, device summary and simulated probe endpoints, and centralized domain-error handling. **Status: Completed.** [Detailed Lab 2 documentation](LABS_1_TO_3.md#lab-2-python-backend-fundamentals)
+3. **Lab 3: Database Integration and Python Runtime** — Replaces active in-memory storage with SQLite persistence while preserving the API and transaction boundary. **Status: Completed.** [Detailed Lab 3 documentation](LABS_1_TO_3.md#lab-3-database-integration-and-python-runtime)
+4. **Lab 4: Structured Logging & Request Tracing** — Adds safe JSON application events, one validated request ID per HTTP request, request completion logging, and focused isolated tests. **Status: Completed.** [Detailed Lab 4 documentation](labs/lab-4/README.md)
+
+Detailed instructions, implementation notes, commands, verification steps, and output screenshots are available in the linked lab README files. Labs 1–3 remain together in the preserved root-level document; current and future labs have their own documentation.
+
+## Repository Structure
+
+- `app/` — FastAPI application, device routes and service, repositories, and SQLite setup.
+- `tests/` — Isolated service, repository, transaction, and request-tracing tests.
+- `examples/` — Async probe and disposable SQLite CRUD demonstrations.
+- `LABS_1_TO_3.md` — Existing detailed documentation and outputs for Labs 1–3.
+- `labs/lab-4/` — Lab 4 documentation and its captured Swagger output.
 
 ## Lab 1: NetPulse Monitoring Architecture
 

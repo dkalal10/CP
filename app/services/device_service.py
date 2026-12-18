@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import structlog
+
 from app.events import create_offline_alert
+from app.logging_config import safe_device_id
 from app.models import AlertResponse, DeviceCreate, DeviceResponse, DeviceStatus, DeviceSummary
 from app.repositories.contracts import DeviceRepository
+
+
+logger = structlog.get_logger(__name__)
 
 
 class DeviceAlreadyExistsError(Exception):
@@ -26,7 +32,12 @@ class DeviceService:
         if self._repository.get_device(device.device_id) is not None:
             raise DeviceAlreadyExistsError(device.device_id)
         # A device created offline has no prior online-to-offline transition.
-        return self._repository.add_device(device)
+        registered_device = self._repository.add_device(device)
+        logger.info(
+            "device_registered",
+            device_id=safe_device_id(registered_device.device_id),
+        )
+        return registered_device
 
     def list(self) -> list[DeviceResponse]:
         """Return all registered devices."""
@@ -66,8 +77,18 @@ class DeviceService:
 
         # Comparing the old and requested states prevents duplicate alerts for
         # repeated offline updates and alerts for all other status changes.
+        logger.info(
+            "device_status_changed",
+            device_id=safe_device_id(device_id),
+            old_status=old_status,
+            new_status=status,
+        )
         if old_status == "online" and status == "offline":
             create_offline_alert(self._repository, device_id)
+            logger.info(
+                "offline_alert_created",
+                device_id=safe_device_id(device_id),
+            )
         return updated_device
 
     def list_alerts(self) -> list[AlertResponse]:
