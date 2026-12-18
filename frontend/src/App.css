@@ -298,6 +298,85 @@
   font-size: 14px;
 }
 
+.heading-actions,
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.primary-button {
+  min-height: 40px;
+  padding: 0 15px;
+  border: 1px solid var(--ink);
+  border-radius: 5px;
+  color: #fff;
+  background: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.primary-button:disabled { cursor: wait; opacity: 0.58; }
+.primary-button:focus-visible { outline: 3px solid #65d8a6; outline-offset: 3px; }
+
+.registration-section {
+  margin-bottom: 20px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.registration-section h2 {
+  margin: 0 0 16px;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.form-grid,
+.filter-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+}
+
+.form-grid label,
+.filter-bar label {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.form-grid input,
+.form-grid select,
+.filter-bar input,
+.filter-bar select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border: 1px solid #bec9c3;
+  border-radius: 5px;
+  color: var(--ink);
+  background: #fff;
+  font: inherit;
+}
+
+.form-actions { margin-top: 16px; }
+.form-error { color: #a64b37; font-size: 13px; }
+.success-message { color: #146c4b; font-size: 13px; }
+
+.filter-bar {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
 .refresh-button,
 .error-state button {
   min-height: 40px;
@@ -543,6 +622,8 @@ tbody tr:hover { background: #f7faf7; }
   .summary-card-top { align-items: start; min-height: 27px; font-size: 10px; }
   .summary-card strong { margin-top: 8px; font-size: 27px; }
   .section-heading { padding-inline: 14px; }
+  .form-grid, .filter-bar { grid-template-columns: 1fr; }
+  .filter-bar { padding-inline: 14px; }
   th, td { padding-inline: 14px; }
   .dashboard-footer { flex-direction: column; }
 }

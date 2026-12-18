@@ -128,6 +128,13 @@ def test_device_list_filters_search_sorting_and_pagination(
         row["device_id"]
         for row in client.get("/devices?device_type=router").json()
     ] == ["DEV-003", "DEV-004"]
+    assert [
+        row["device_id"]
+        for row in client.get(
+            "/devices?search=cisco&status=offline&device_type=router"
+        ).json()
+    ] == ["DEV-004"]
+    assert client.get("/devices?search=NoSuchDevice").json() == []
     assert [row["device_id"] for row in client.get("/devices?search=cIsCo").json()] == [
         "DEV-001",
         "DEV-004",
@@ -142,6 +149,31 @@ def test_device_list_filters_search_sorting_and_pagination(
         row["device_id"] for row in client.get("/devices?offset=1").json()
     ] == ["DEV-002", "DEV-003"]
     assert len(client.get("/devices").json()) == 4
+
+
+def test_registration_contract_validation_and_persistence(client: TestClient) -> None:
+    device = {
+        "device_id": "RTR-106",
+        "name": "Chennai-Edge-Router",
+        "device_type": "router",
+        "ip_address": "192.168.80.10",
+    }
+    response = client.post("/devices", json=device, headers={"X-Request-ID": "lab-6"})
+    assert response.status_code == 201
+    assert response.headers["X-Request-ID"] == "lab-6"
+    assert response.json() == {**device, "status": "online"}
+    assert client.get("/devices/RTR-106").json() == response.json()
+    duplicate = client.post("/devices", json=device)
+    assert duplicate.status_code == 409
+    assert duplicate.json() == {"detail": "Device ID already exists"}
+    for changes in (
+        {"device_id": ""},
+        {"name": ""},
+        {"device_type": "firewall"},
+        {"ip_address": "999.1.1.1"},
+        {"ip_address": "2001:db8::1"},
+    ):
+        assert client.post("/devices", json={**device, **changes}).status_code == 422
 
 
 @pytest.mark.parametrize("query", ["limit=0", "limit=101", "offset=-1"])
